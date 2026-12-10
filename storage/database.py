@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+import tempfile
 import time
 import uuid
 import zipfile
@@ -577,14 +578,17 @@ class Database:
         folder.mkdir(parents=True, exist_ok=True)
         name = datetime.now(timezone.utc).strftime("Ritmo-%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6] + ".zip"
         target = folder / name
-        pending = folder / (name + ".db.tmp")
-        try:
+        # Use the same filesystem so the final name appears only after the ZIP
+        # has been closed; a failed write never exposes a partial backup.
+        with tempfile.TemporaryDirectory(prefix=".ritmo-backup-", dir=folder) as staging:
+            pending = Path(staging) / "snapshot.db"
+            archive_path = Path(staging) / name
             with closing(sqlite3.connect(self.path, timeout=10)) as source, \
                  closing(sqlite3.connect(pending, timeout=10)) as destination:
                 source.backup(destination)
             with closing(sqlite3.connect(pending)) as snapshot:
                 files = [row[0] for row in snapshot.execute("SELECT stored_name FROM materials")]
-            with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 archive.write(pending, "database/ritmo.db")
                 for stored_name in files:
                     if Path(stored_name).name != stored_name:
@@ -601,14 +605,9 @@ class Database:
                                  "Copie ambos para a pasta de dados do Ritmo após guardar uma cópia atual. "
                                  "Se incluída, restaure config/config.json no caminho de configuração ativo: "
                                  "config/local.json no desenvolvimento ou config.json na pasta de dados do aplicativo instalado.\n")
-        except BaseException:
-            if target.exists():
-                target.unlink()
-            raise
-        finally:
-            if pending.exists():
-                pending.unlink()
-        return {"name": name, "path": str(target), "bytes": target.stat().st_size}
+            size = archive_path.stat().st_size
+            archive_path.replace(target)
+        return {"name": name, "path": str(target), "bytes": size}
 
     def add_material(self, subject_id, name, source_name, file_type, stored_name,
                      size_bytes, sha256, chunks, status, error=""):
