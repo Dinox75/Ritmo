@@ -63,6 +63,43 @@ class BackupRestoreCase(unittest.TestCase):
                 self.assertEqual((finished["focus_seconds"], finished["pause_seconds"]), (120, 30))
                 self.assertEqual(db.get_session(session["id"], at=at(150))["status"], "pause")
 
+    def test_finished_zip_is_published_only_after_archive_is_closed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            db = Database(root / "ritmo.db")
+            db.initialize()
+            backups = root / "backups"
+            original_write = zipfile.ZipFile.writestr
+            observed = []
+
+            def inspect_during_write(archive, *args, **kwargs):
+                observed.append(list(backups.glob("*.zip")))
+                return original_write(archive, *args, **kwargs)
+
+            with patch.object(zipfile.ZipFile, "writestr", inspect_during_write):
+                backup = db.create_backup(root / "no-config.json")
+            self.assertEqual(observed, [[]])
+            target = Path(backup["path"])
+            self.assertEqual(list(backups.iterdir()), [target])
+            self.assertEqual(backup["bytes"], target.stat().st_size)
+            with zipfile.ZipFile(target) as archive:
+                self.assertIsNone(archive.testzip())
+
+    def test_after_write_failure_no_incomplete_zip_or_database_remains(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            db = Database(root / "ritmo.db")
+            db.initialize()
+            backups = root / "backups"
+            backups.mkdir()
+            previous = backups / "previous.zip"
+            previous.write_bytes(b"existing")
+            with patch.object(zipfile.ZipFile, "writestr", side_effect=OSError("synthetic disk failure")):
+                with self.assertRaisesRegex(OSError, "synthetic disk failure"):
+                    db.create_backup(root / "no-config.json")
+            self.assertEqual(list(backups.iterdir()), [previous])
+            self.assertEqual(previous.read_bytes(), b"existing")
+
     def test_default_uses_effective_local_config_instead_of_adjacent_decoy(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

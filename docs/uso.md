@@ -49,6 +49,6 @@ Se essa porta estiver em uso por outra instância, escolha uma porta livre. O mo
 
 No código, o padrão é `storage/ritmo.db` e `config/local.json`. O executável padrão guarda dados em `%LOCALAPPDATA%\Ritmo`. Se o seu ambiente já usa um lançador que redireciona a pasta de dados, preserve a configuração do lançador: o local do executável, sozinho, não determina o local do banco. Confira o caminho em **Configurações → Diagnóstico** antes de qualquer cópia.
 
-**Criar backup** gera um ZIP com cópia consistente do banco, configuração e originais importados. Pesos e runtime ficam de fora. Para restaurar, feche o Ritmo, copie a pasta atual para outro local e restaure banco, configuração e materiais no diretório de dados correto. Abra o aplicativo e confira as matérias e os materiais. Nunca misture dois bancos copiando apenas seus arquivos auxiliares.
+**Criar backup** gera um ZIP com cópia consistente do banco, configuração e originais importados. O ZIP com nome final só aparece quando a gravação termina; se houver erro, mantenha o último backup válido. Pesos e runtime ficam de fora. Para restaurar, feche o Ritmo, copie a pasta atual para outro local e restaure banco, configuração e materiais no diretório de dados correto. Abra o aplicativo e confira as matérias e os materiais. Nunca misture dois bancos copiando apenas seus arquivos auxiliares.
 
 Câmera, detecção de janela e ociosidade são opcionais e começam desligadas. O Ritmo não usa tempo ou presença para deduzir emoção, capacidade ou aprendizagem.
