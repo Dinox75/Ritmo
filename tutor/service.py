@@ -74,6 +74,21 @@ class TutorService:
             save_config(config, self.config_path or LOCAL_CONFIG)
         return self.status()
 
+    def _finish_turn(self, thread, user_message, answer, *, basis, sources, external_sources,
+                     task, stage, next_lesson, interventions, raw_attempts, fallback):
+        meta = {"task": task, "interventions": interventions,
+                "safe_fallback": fallback, "stage_before": stage,
+                "stage_after": next_lesson["stage"]}
+        if not raw_attempts:
+            meta["inference_skipped"] = True
+        self.last_turn = {**meta, "raw": raw_attempts[-1] if raw_attempts else "",
+                          "raw_attempts": raw_attempts, "displayed": answer,
+                          "sources": sources, "external_sources": external_sources}
+        self.store.complete_message(user_message, answer, basis, sources, thread["mode"], external_sources,
+                                    lesson_state=next_lesson if thread["mode"] == "aula" else None,
+                                    meta=meta)
+        return self.store.get_thread(thread["id"])
+
     def send(self, thread_id, request_id, body, external_source_ids=None, message_kind=None, lesson_action=None):
         if lesson_action not in {None, "exercise", "deepen"}:
             raise ValueError("etapa de aula inválida")
@@ -149,6 +164,17 @@ class TutorService:
                                     (current_terms & source_terms or short_reply)):
                                 sources.append(item)
             basis = "materials" if sources else "insufficient" if selected else "general"
+            if task == "explanation" and selected and not sources:
+                # A decisão já é conhecida pela busca local. Não carregue o modelo
+                # para descartar sua resposta nem modifique a etapa da aula.
+                return self._finish_turn(
+                    thread, user_message,
+                    "Não há trecho relevante no material selecionado para iniciar esta aula. "
+                    "Escolha um material com texto ou faça uma pergunta de conhecimento geral sem essa seleção.",
+                    basis=basis, sources=[], external_sources=[], task=task,
+                    stage=stage, next_lesson=lesson, interventions=["evidencia_insuficiente"],
+                    raw_attempts=[], fallback=True,
+                )
             if task == "answer" and sources and external_sources:
                 task = "comparison"
             guide = GUIDE.read_text(encoding="utf-8") + "\n\n" + prompt_summary()
@@ -236,8 +262,6 @@ class TutorService:
             fallback = False
             next_lesson = deepcopy(lesson)
             guarded = _grounding_guard(body, basis, external_sources, updates)
-            if task == "explanation" and selected and not sources:
-                guarded = "Não há trecho relevante no material selecionado para iniciar esta aula. Escolha um material com texto ou faça uma pergunta de conhecimento geral sem essa seleção."
             if guarded:
                 answer = guarded
                 fallback = True
@@ -271,17 +295,11 @@ class TutorService:
                     fallback = True
                     interventions.append(str(error))
                     answer = safe_answer(task, str(error), lesson, sources, external_sources)
-            self.last_turn = {"raw": raw, "raw_attempts": raw_attempts, "displayed": answer, "task": task,
-                              "safe_fallback": fallback,
-                              "stage_before": stage, "stage_after": next_lesson["stage"],
-                              "interventions": interventions, "sources": sources,
-                              "external_sources": external_sources}
-            self.store.complete_message(user_message, answer, basis, sources, thread["mode"], external_sources,
-                                        lesson_state=next_lesson if thread["mode"] == "aula" else None,
-                                        meta={"task": task, "interventions": interventions,
-                                              "safe_fallback": fallback,
-                                              "stage_before": stage, "stage_after": next_lesson["stage"]})
-            return self.store.get_thread(thread_id)
+            return self._finish_turn(
+                thread, user_message, answer, basis=basis, sources=sources,
+                external_sources=external_sources, task=task, stage=stage, next_lesson=next_lesson,
+                interventions=interventions, raw_attempts=raw_attempts, fallback=fallback,
+            )
         except Exception:
             self.store.fail_message(user_message)
             raise

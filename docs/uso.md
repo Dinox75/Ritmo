@@ -35,6 +35,13 @@ Em **Configurações → Ambiente de estudo**, ajuste tema, intensidade da janel
 
 Em **Configurações → Tutor local**, selecione o modelo e clique em **Instalar modelo escolhido**. Os downloads são explícitos e verificados pelo [catálogo](../local_ai/models.json); reserve espaço para pesos, runtime e pelo menos 1 GB adicional. O runtime do catálogo é Windows CUDA 12.4. O Qwen3 4B é o candidato principal; o 1.7B permanece experimental. Você pode estudar mesmo sem pesos ou câmera.
 
+Ao iniciar uma **Aula guiada** com um material selecionado, o Ritmo procura
+um trecho primeiro. Se não encontrar, explica o que fazer sem carregar o
+modelo nem avançar a aula. Use um arquivo com texto extraível, reformule a
+pergunta com termos do material ou desmarque o arquivo para estudar com
+conhecimento geral. Para gerar explicações e correções livres, o tutor
+continua exigindo um modelo instalado.
+
 Na aula guiada, use **Continuar para exercício**, envie a tentativa e, após a correção, use **Aprofundar**. Uma **Nova pergunta** durante a espera preserva o exercício. Abra as citações para conferir o excerto; a referência mostra o material recuperado, sem garantir que ele sustente a resposta. A pesquisa externa opcional envia só a consulta revisada à Wikipédia e usa os resultados que você selecionar.
 
 A [aula booleana experimental](qa/qa-boolean-lesson.md) usa gabarito calculado para exercícios previstos. Ela trabalha conceito, exemplo, tentativa, dica, nova tentativa, correção e transferência. A configuração vem desligada. Para abrir uma instância separada com dados próprios, na raiz do repositório execute:

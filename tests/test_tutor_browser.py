@@ -30,6 +30,39 @@ from tests.browser_target import BROWSER
 
 @unittest.skipUnless(sync_playwright and BROWSER, "QA visual requer Edge e Playwright")
 class TutorBrowserCase(unittest.TestCase):
+    def test_no_excerpt_guided_lesson_works_without_model_on_narrow_screen(self):
+        with tempfile.TemporaryDirectory(prefix="ritmo-preflight-ui-") as folder:
+            root = Path(folder)
+            db = Database(root / "ritmo.db"); db.initialize()
+            subject = db.create_subject("Matéria sintética")
+            empty = import_material(db, subject["id"], "", "vazio.txt",
+                                    base64.b64encode(b" ").decode())
+            store = TutorStore(db)
+            item = store.create_thread(subject["id"])
+            store.set_mode(item["id"], "aula")
+            store.set_materials(item["id"], [empty["id"]])
+            config = root / "config.json"
+            settings = load_config(); settings["tutor"]["model_root"] = str(root / "models")
+            save_config(settings, config)
+            server = make_server(db, 0, config_path=config)
+            worker = threading.Thread(target=server.serve_forever); worker.start()
+            try:
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch(executable_path=str(BROWSER), headless=True)
+                    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+                    server.session.authorize_browser(page, server.server_port)
+                    page.goto(f"http://127.0.0.1:{server.server_port}/#estudar")
+                    expect(page.locator("#tutor-mode")).to_have_value("aula")
+                    page.locator("#tutor-draft").fill("Aula sobre este material")
+                    page.locator("#tutor-send").tap()
+                    expect(page.locator("#tutor-history .assistant")).to_contain_text("Não há trecho relevante")
+                    expect(page.locator("#tutor-response-status")).to_contain_text("Sem carregar o modelo")
+                    expect(page.locator("#lesson-continue")).not_to_be_visible()
+                    self.assertIsNone(server.tutor_runtime.process)
+                    browser.close()
+            finally:
+                server.shutdown(); server.server_close(); worker.join()
+
     def test_external_query_preview_contradiction_and_unavailable_source(self):
         with tempfile.TemporaryDirectory(prefix="ritmo-external-ui-") as folder:
             root = Path(folder)
