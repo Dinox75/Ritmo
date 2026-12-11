@@ -270,15 +270,52 @@ class TutorCase(unittest.TestCase):
         thread = store.create_thread(self.subject["id"])
         store.set_mode(thread["id"], "aula")
         store.set_materials(thread["id"], [empty["id"]])
-        seen = []
-        def controlled(model, instructions, messages):
-            seen.append(instructions)
-            return "O material selecionado não tem texto suficiente para uma aula fundamentada."
-        result = TutorService(self.db, config_path=self.config, provider=controlled).send(
-            thread["id"], "empty-source-123", "Aula sobre este material")
+        calls = []
+        def controlled(*args):
+            calls.append(args)
+            raise ModelUnavailable("Modelo ausente: não deveria ser chamado.")
+        external = ExternalSearch(lambda _: [{"title": "Fonte escolhida",
+            "url": "https://pt.wikipedia.org/wiki/Lua", "excerpt": "A Lua orbita a Terra.",
+            "provider": "Wikipédia em português", "accessed_at": "2026-10-28T12:00:00+00:00",
+            "license": "CC BY-SA 4.0"}])
+        external_ids = [item["id"] for item in external.search("Lua", confirmed=True)["results"]]
+        service = TutorService(self.db, config_path=self.config, provider=controlled, external=external)
+        result = service.send(thread["id"], "empty-source-123", "Aula sobre este material", external_ids)
+        self.assertEqual(result["messages"][-1]["external_sources"], [])
+        self.assertTrue(result["messages"][-1]["meta"]["inference_skipped"])
         self.assertEqual(result["messages"][-1]["basis"], "insufficient")
         self.assertEqual(result["messages"][-1]["sources"], [])
-        self.assertIn("Não há trecho relevante", seen[0])
+        self.assertIn("Não há trecho relevante", result["messages"][-1]["body"])
+        self.assertEqual(store.get_lesson(thread["id"])["stage"], "explanation")
+        self.assertEqual(service.last_turn["raw_attempts"], [])
+        self.assertEqual(calls, [])
+        replay = service.send(thread["id"], "empty-source-123", "Aula sobre este material")
+        self.assertEqual(replay["messages"], result["messages"])
+        self.assertEqual(calls, [])
+
+    def test_http_guided_preflight_without_installed_model(self):
+        empty = self.add(self.subject["id"], "digitalizado.txt", " ")
+        store = TutorStore(self.db)
+        item = store.create_thread(self.subject["id"])
+        store.set_mode(item["id"], "aula")
+        store.set_materials(item["id"], [empty["id"]])
+        server = make_server(self.db, 0, config_path=self.config)
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{server.server_port}/api/tutor/threads/{item['id']}/messages",
+                method="POST",
+                data=json.dumps({"request_id": "http-preflight-123", "body": "Aula sobre este material"}).encode(),
+                headers={"Content-Type": "application/json", "Authorization": "Bearer " + server.session.token},
+            )
+            with urllib.request.urlopen(request, timeout=6) as response:
+                self.assertEqual(response.status, 201)
+                result = json.load(response)
+            self.assertEqual(result["messages"][-1]["basis"], "insufficient")
+            self.assertIsNone(server.tutor_runtime.process)
+        finally:
+            server.shutdown(); server.server_close(); worker.join()
 
     def test_optional_external_search_requires_confirmation_and_keeps_evidence_separate(self):
         calls, prompts = [], []

@@ -265,9 +265,13 @@ async function sendTutor(lessonAction = null) {
     $('tutor-message-kind').value = '';
     if (!lessonAction) draft.value = '';
     tutorRequestId = null; tutorFailedDraft = ''; tutorFailedAction = null; $('tutor-retry').hidden = true;
-    externalResults = []; renderExternalResults(); $('external-status').textContent = 'Fontes usadas nesta resposta. Nova consulta é opcional.';
+    const checkedMaterial = tutorThread.messages.at(-1)?.meta?.inference_skipped === true;
+    externalResults = []; renderExternalResults();
+    $('external-status').textContent = checkedMaterial ? 'Nenhuma fonte usada na resposta.' : 'Fontes usadas nesta resposta. Nova consulta é opcional.';
     renderTutorThread();
-    $('tutor-response-status').textContent = `Resposta local em ${((performance.now() - started) / 1000).toFixed(1)} s.`;
+    $('tutor-response-status').textContent = checkedMaterial
+      ? 'Sem carregar o modelo: não foi encontrado um trecho para esta aula.'
+      : `Resposta local em ${((performance.now() - started) / 1000).toFixed(1)} s.`;
     loadTutorStatus();
   } catch (error) {
     tutorError(error.message + ' O rascunho foi mantido.'); $('tutor-retry').hidden = false;
